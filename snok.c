@@ -156,10 +156,11 @@ int main(int argc, const char* argv[])
             c--)
         {
             *find_char(16, 17) = c;
-            wait(50);
+            wait(30);
         }
         *find_char(16, 17) = ' ';
 
+        direction = -32;
         for (;;)
         {
             wait_for_vsync();
@@ -168,7 +169,11 @@ int main(int argc, const char* argv[])
             *find_char(16, 15) = 0x57;
             update_direction();
             scroll_by(direction);
-            *find_char(16, 15) = 0x51;
+
+            volatile uint8_t* p = find_char(16, 15);
+            if ((*p != ' ') && (*p != ascii_to_screencode('.')))
+                break;
+            *p = 0x51;
         }
     }
 }
