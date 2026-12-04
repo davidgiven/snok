@@ -1,12 +1,25 @@
-#include <cbm.h>
-#include <pet.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 
+/* Whoops, these are wrong in llvm-mos! */
+#define __PIA_H
+struct __pia
+{
+    uint8_t porta;
+    uint8_t pactl;
+    uint8_t portb;
+    uint8_t pbctl;
+};
+#include <cbm.h>
+#include <pet.h>
+
 #undef CRTC
 #define VRAM ((volatile uint8_t*)0x8000)
 #define CRTC (*(volatile struct __6545*)0xE880)
+
+typedef void (*irq_t)(void);
+#define IRQV (*(irq_t volatile*)0x0090)
 
 #define pet_chrout ((void (*)(uint8_t))0xFFD2)
 
@@ -21,6 +34,7 @@ typedef enum
 static uint16_t scroll_position = 0;
 static uint8_t seed = 1;
 static uint8_t direction;
+static uint8_t audio_ticks;
 
 static const int8_t direction_offsets[] = {-32, 1, 32, -1};
 
@@ -47,12 +61,50 @@ static const uint8_t direction_chars[] = {
     0x40,
 };
 
+static const uint8_t direction_freqs[] = {0xee, 0x9e, 0xee, 0x9e};
+
 static const uint8_t logo_data[4][10] = {
     {32,  32,  32,  32,  32,  32,  32,  225, 32,  32 },
     {236, 226, 225, 226, 123, 236, 251, 225, 108, 126},
     {226, 251, 225, 32,  97,  97,  225, 225, 127, 32 },
     {226, 226, 124, 32,  126, 226, 226, 124, 32,  126},
 };
+
+__attribute__((interrupt_norecurse, used)) static void irq_handler(void)
+{
+    if (PIA1.pbctl & 0x80)
+    {
+        (void)PIA1.portb;
+        if (audio_ticks != 0)
+        {
+            audio_ticks--;
+            if (audio_ticks == 0)
+                VIA.acr = 0;
+        }
+    }
+}
+
+__attribute__((naked)) void irq_entry(void)
+{
+    /* On entry, the stack contains Y X A P (in that order). */
+    __asm__ volatile(
+        "pla\n"
+        "tay\n"
+        "pla\n"
+        "tax\n"
+        "pla\n"
+        "jmp irq_handler\n");
+}
+
+static void sound(uint8_t shift, uint8_t freq, uint8_t ticks)
+{
+    asm("sei");
+    VIA.sr = shift;
+    VIA.t2_lo = freq;
+    VIA.acr = 0x10;
+    audio_ticks = ticks;
+    asm("cli");
+}
 
 static void poke_crtc(uint8_t reg, uint8_t val)
 {
@@ -186,29 +238,33 @@ static void put_number(uint8_t x, uint8_t y, uint16_t value)
     }
 }
 
+static bool probe_key(uint8_t row, uint8_t mask)
+{
+    PIA1.porta = row;
+    return !(PIA1.portb & mask);
+}
+
 static void update_direction(void)
 {
-    switch (cbm_k_getin())
+    if (probe_key(2, 0x01) || probe_key(5, 0x01))
     {
-        case 'W':
-            if (direction != DOWN)
-                direction = UP;
-            break;
-
-        case 'A':
-            if (direction != RIGHT)
-                direction = LEFT;
-            break;
-
-        case 'S':
-            if (direction != UP)
-                direction = DOWN;
-            break;
-
-        case 'D':
-            if (direction != LEFT)
-                direction = RIGHT;
-            break;
+        if (direction != DOWN)
+            direction = UP;
+    }
+    else if (probe_key(2, 0x10) || probe_key(5, 0x20))
+    {
+        if (direction != RIGHT)
+            direction = LEFT;
+    }
+    else if (probe_key(4, 0x01) || probe_key(3, 0x01))
+    {
+        if (direction != UP)
+            direction = DOWN;
+    }
+    else if (probe_key(3, 0x10) || probe_key(4, 0x40))
+    {
+        if (direction != LEFT)
+            direction = RIGHT;
     }
 }
 
@@ -237,16 +293,24 @@ int main(int argc, const char* argv[])
     poke_crtc(6, 32); /* vertical displayed */
     poke_crtc(9, 6);  /* raster height minus one */
 
+    /* Install the interrupt handler for audio. This also uninstalls the MOS
+     * handler. */
+    asm("sei");
+    IRQV = irq_entry;
+    VIA.ier = 0b01111111; /* disable external interrupt generation */
+    VIA.ifr = 0b01111111; /* clear pending interrupt flags */
+    PIA1.pactl &= 0b11111110;
+    PIA2.pactl &= 0b11111110;
+    PIA1.pbctl |= 0b00000001; /* enable vsync interrupts */
+    asm("cli");
+
     stars();
     put_logo(11, 10);
-    *find_char(15, 18) = ascii_to_screencode('w');
-    put_string(13, 20, "a s d");
+    *find_char(15, 18) = ascii_to_screencode('q');
+    put_string(13, 20, "o a p");
 
     for (;;)
     {
-        while (cbm_k_getin() != 0)
-            ;
-
         direction = 255;
         while (direction == 255)
             update_direction();
@@ -272,6 +336,7 @@ int main(int argc, const char* argv[])
         for (;;)
         {
             wait_for_vsync_2();
+            sound(0x15, direction_freqs[direction], 1);
 
             uint8_t old_direction = direction;
             update_direction();
