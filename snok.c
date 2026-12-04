@@ -35,6 +35,7 @@ static uint16_t scroll_position = 0;
 static uint8_t seed = 1;
 static uint8_t direction;
 static uint8_t audio_ticks;
+static bool graphics_keyboard;
 
 static const int8_t direction_offsets[] = {-32, 1, 32, -1};
 
@@ -178,13 +179,25 @@ static void stars(void)
 
 static void put_string(uint8_t x, uint8_t y, const char* s)
 {
+    volatile uint8_t* p = find_char(x, y);
     for (;;)
     {
         uint8_t c = *s++;
         if (!c)
             break;
-        *find_char(x, y) = ascii_to_screencode(c);
-        x++;
+        *p++ = ascii_to_screencode(c);
+    }
+}
+
+static void put_raw_string(uint8_t x, uint8_t y, const char* s)
+{
+    volatile uint8_t* p = find_char(x, y);
+    for (;;)
+    {
+        uint8_t c = *s++;
+        if (!c)
+            break;
+        *p++ = c;
     }
 }
 
@@ -246,22 +259,22 @@ static bool probe_key(uint8_t row, uint8_t mask)
 
 static void update_direction(void)
 {
-    if (probe_key(2, 0x01) || probe_key(5, 0x01))
+    if (graphics_keyboard ? probe_key(3, 0x01) : probe_key(4, 0x02))
     {
         if (direction != DOWN)
             direction = UP;
     }
-    else if (probe_key(2, 0x10) || probe_key(5, 0x20))
+    else if (graphics_keyboard ? probe_key(4, 0x01) : probe_key(3, 0x01))
     {
         if (direction != RIGHT)
             direction = LEFT;
     }
-    else if (probe_key(4, 0x01) || probe_key(3, 0x01))
+    else if (graphics_keyboard ? probe_key(5, 0x01) : probe_key(2, 0x02))
     {
         if (direction != UP)
             direction = DOWN;
     }
-    else if (probe_key(3, 0x10) || probe_key(4, 0x40))
+    else if (graphics_keyboard ? probe_key(4, 0x02) : probe_key(3, 0x02))
     {
         if (direction != LEFT)
             direction = RIGHT;
@@ -306,14 +319,26 @@ int main(int argc, const char* argv[])
 
     stars();
     put_logo(11, 10);
-    *find_char(15, 18) = ascii_to_screencode('q');
-    put_string(13, 20, "o a p");
+    put_raw_string(14, 17, "\x6c\x62\x7b");
+    put_raw_string(14, 18, "\xe1\x97\x61");
+    put_raw_string(14, 19, "\x7c\xe2\x7e");
+    put_string(13, 20, "a s d");
 
     for (;;)
     {
-        direction = 255;
-        while (direction == 255)
-            update_direction();
+        for (;;)
+        {
+            if (probe_key(3, 0x01))
+            {
+                graphics_keyboard = true;
+                break;
+            }
+            else if (probe_key(4, 0x02))
+            {
+                graphics_keyboard = false;
+                break;
+            }
+        }
 
         memset((void*)VRAM, ' ', 0x400);
         scroll_position = 0;
