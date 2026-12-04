@@ -241,10 +241,13 @@ static void put_digit(uint8_t x, uint8_t y, uint8_t digit)
 
 static void put_number(uint8_t x, uint8_t y, uint16_t value)
 {
+    static const uint8_t digit_freqs[] = {0xee, 0xd2, 0xbc, 0xb1};
+
     x += 8 * 3;
 
     for (uint8_t i = 0; i != 4; i++)
     {
+        sound(0x15, digit_freqs[i], 15);
         put_digit(x, y, value % 10);
         value /= 10;
         x -= 8;
@@ -326,6 +329,8 @@ int main(int argc, const char* argv[])
 
     for (;;)
     {
+        /* Wait for the user to press W; use this to detect the keyboard type.
+         */
         for (;;)
         {
             if (probe_key(3, 0x01))
@@ -340,6 +345,7 @@ int main(int argc, const char* argv[])
             }
         }
 
+        /* Start sequence. */
         memset((void*)VRAM, ' ', 0x400);
         scroll_position = 0;
         scroll_by(0);
@@ -347,14 +353,17 @@ int main(int argc, const char* argv[])
         stars();
         *find_char(16, 15) = 0x51;
 
-        for (uint8_t c = ascii_to_screencode('3');
-            c != ascii_to_screencode('0');
-            c--)
+        for (uint8_t i = 0; i != 3; i++)
         {
-            *find_char(16, 17) = c;
+            *find_char(14 + i * 2, 17) = 0x5a;
+            sound(0x15, 0xee, 5);
             wait(30);
         }
-        *find_char(16, 17) = ' ';
+
+        for (uint8_t i = 0; i != 4; i++)
+            *find_char(14 + i * 2, 17) = 0x20;
+        sound(0x15, 0x76, 5);
+        wait(5);
 
         direction = UP;
         uint16_t score = 0;
@@ -395,8 +404,12 @@ int main(int argc, const char* argv[])
             clear_byte(VRAM + 0x100 + x);
             clear_byte(VRAM + 0x200 + x);
             clear_byte(VRAM + 0x300 + x);
-            if (!(seed & 0x0f))
+            if (!(seed & 0x07))
+            {
+                sound(0x15, random(), 1);
+                seed--;
                 wait_for_vsync();
+            }
         } while (seed);
 
         for (uint8_t i = 0; i != 20; i++)
