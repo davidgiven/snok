@@ -10,9 +10,42 @@
 
 #define pet_chrout ((void (*)(uint8_t))0xFFD2)
 
+typedef enum
+{
+    UP = 0,
+    RIGHT,
+    DOWN,
+    LEFT
+} Direction;
+
 static uint16_t scroll_position = 0;
 static uint8_t seed = 1;
-static int8_t direction = 0;
+static uint8_t direction;
+
+static const int8_t direction_offsets[] = {-32, 1, 32, -1};
+
+static const uint8_t direction_chars[] = {
+    /* up */
+    0x5d,
+    0x55,
+    0,
+    0x49,
+    /* right */
+    0x4b,
+    0x40,
+    0x49,
+    0,
+    /* down */
+    0,
+    0x4a,
+    0x5d,
+    0x4b,
+    /* left */
+    0x4a,
+    0,
+    0x55,
+    0x40,
+};
 
 static const uint8_t logo_data[4][10] = {
     {32,  32,  32,  32,  32,  32,  32,  225, 32,  32 },
@@ -33,6 +66,18 @@ static void wait_for_vsync(void)
         ;
     while (!(VIA.prb & 0x20))
         ;
+}
+
+static void wait_for_vsync_2(void)
+{
+    wait_for_vsync();
+    wait_for_vsync();
+}
+
+static void wait_for_vsync_4(void)
+{
+    wait_for_vsync_2();
+    wait_for_vsync_2();
 }
 
 static volatile uint8_t* find_char(uint8_t x, uint8_t y)
@@ -56,11 +101,21 @@ static uint8_t ascii_to_screencode(uint8_t c)
 
 static uint8_t random(void)
 {
-    if (seed & 0x80)
-        seed = (seed << 1) ^ 0xcf;
-    else
-        seed <<= 1;
-    return seed;
+    uint8_t x = ++seed;
+    uint8_t l = x >> 4;
+    uint8_t r = x & 15;
+
+    static const uint8_t s[16] = {
+        12, 5, 6, 11, 9, 0, 10, 13,
+        3, 14, 15, 8, 4, 7, 1, 2
+    };
+
+    l ^= s[r];
+    r ^= s[l ^ 3];
+    l ^= s[r ^ 7];
+    r ^= s[l ^ 11];
+
+    return (l << 4) | r;
 }
 
 static void stars(void)
@@ -99,19 +154,19 @@ static void update_direction(void)
     switch (cbm_k_getin())
     {
         case 'W':
-            direction = -32;
+            direction = UP;
             break;
 
         case 'A':
-            direction = -1;
+            direction = LEFT;
             break;
 
         case 'S':
-            direction = 32;
+            direction = DOWN;
             break;
 
         case 'D':
-            direction = 1;
+            direction = RIGHT;
             break;
     }
 }
@@ -120,6 +175,14 @@ static void wait(uint8_t ticks)
 {
     while (ticks--)
         wait_for_vsync();
+}
+
+static void clear_byte(volatile uint8_t* ptr)
+{
+    if ((*ptr == 32) || (*ptr == ascii_to_screencode('.')))
+        return;
+    *ptr = ' ';
+    wait_for_vsync();
 }
 
 int main(int argc, const char* argv[])
@@ -144,8 +207,8 @@ int main(int argc, const char* argv[])
         *find_char(15, 18) = ascii_to_screencode('w');
         put_string(13, 20, "a s d");
 
-        direction = 0;
-        while (!direction)
+        direction = 255;
+        while (direction == 255)
             update_direction();
 
         stars();
@@ -160,20 +223,47 @@ int main(int argc, const char* argv[])
         }
         *find_char(16, 17) = ' ';
 
-        direction = -32;
+        direction = UP;
+        uint16_t score = 0;
         for (;;)
         {
-            wait_for_vsync();
-            wait_for_vsync();
+            wait_for_vsync_2();
 
-            *find_char(16, 15) = 0x57;
+            uint8_t old_direction = direction;
             update_direction();
-            scroll_by(direction);
+
+            *find_char(16, 15) =
+                direction_chars[(old_direction << 2) | direction];
+            scroll_by(direction_offsets[direction]);
 
             volatile uint8_t* p = find_char(16, 15);
             if ((*p != ' ') && (*p != ascii_to_screencode('.')))
                 break;
             *p = 0x51;
+
+            score++;
         }
+
+        for (uint8_t i=0; i!=5; i++)
+        {
+            volatile uint8_t* p = find_char(16, 15);
+            *p = ' ';
+            wait_for_vsync_4();
+            *p = 0x51;
+            wait_for_vsync_4();
+        }
+
+        seed = 0;
+        do {
+            uint8_t x = random();
+            clear_byte(VRAM + 0x000 + x);
+            clear_byte(VRAM + 0x100 + x);
+            clear_byte(VRAM + 0x200 + x);
+            clear_byte(VRAM + 0x300 + x);
+        }
+        while (seed);
+
+        for (uint8_t i=0; i!=20; i++)
+            wait_for_vsync();
     }
 }
