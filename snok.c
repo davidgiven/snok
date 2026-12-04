@@ -77,11 +77,9 @@ __attribute__((interrupt_norecurse, used)) static void irq_handler(void)
     {
         (void)PIA1.portb;
         if (audio_ticks != 0)
-        {
             audio_ticks--;
-            if (audio_ticks == 0)
-                VIA.acr = 0;
-        }
+        if (audio_ticks == 0)
+            VIA.acr = 0;
     }
 }
 
@@ -370,7 +368,7 @@ int main(int argc, const char* argv[])
         for (;;)
         {
             wait_for_vsync_2();
-            sound(0x15, direction_freqs[direction], 1);
+            sound(0x15, direction_freqs[direction], 0);
 
             uint8_t old_direction = direction;
             update_direction();
