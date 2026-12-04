@@ -106,9 +106,7 @@ static uint8_t random(void)
     uint8_t r = x & 15;
 
     static const uint8_t s[16] = {
-        12, 5, 6, 11, 9, 0, 10, 13,
-        3, 14, 15, 8, 4, 7, 1, 2
-    };
+        12, 5, 6, 11, 9, 0, 10, 13, 3, 14, 15, 8, 4, 7, 1, 2};
 
     l ^= s[r];
     r ^= s[l ^ 3];
@@ -149,24 +147,67 @@ static void put_logo(uint8_t x, uint8_t y)
     }
 }
 
+static void put_digit(uint8_t x, uint8_t y, uint8_t digit)
+{
+    static const uint8_t number_font[160] =
+        "\x00\x00\x3C\x7E\x66\x66\x66\x6E\x76\x66\x66\x66\x7E\x3C\x00\x00"
+        "\x00\x00\x18\x18\x38\x38\x18\x18\x18\x18\x18\x18\x7E\x7E\x00\x00"
+        "\x00\x00\x3C\x7E\x66\x66\x0C\x0C\x18\x18\x30\x30\x7E\x7E\x00\x00"
+        "\x00\x00\x7E\x7E\x0C\x0C\x18\x18\x0C\x0C\x66\x66\x7E\x3C\x00\x00"
+        "\x00\x00\x0C\x0C\x1C\x1C\x3C\x3C\x6C\x6C\x7E\x7E\x0C\x0C\x00\x00"
+        "\x00\x00\x7E\x7E\x60\x60\x7C\x7E\x06\x06\x06\x66\x7E\x3C\x00\x00"
+        "\x00\x00\x1C\x3C\x70\x60\x60\x7C\x7E\x66\x66\x66\x7E\x3C\x00\x00"
+        "\x00\x00\x7E\x7E\x06\x06\x0C\x0C\x18\x18\x30\x30\x30\x30\x00\x00"
+        "\x00\x00\x3C\x7E\x66\x66\x3C\x3C\x66\x66\x66\x66\x7E\x3C\x00\x00"
+        "\x00\x00\x3C\x7E\x66\x66\x7E\x3E\x06\x06\x06\x0E\x3C\x38\x00\x00";
+
+    for (uint8_t yy = 0; yy != 16; yy++)
+    {
+        uint8_t row = number_font[digit * 16 + yy];
+        for (uint8_t xx = 0; xx != 8; xx++)
+        {
+            *find_char(x + xx, y) = (row & 0x80) ? 0xa0 : 0x20;
+            row <<= 1;
+        }
+        y++;
+        wait_for_vsync();
+    }
+}
+
+static void put_number(uint8_t x, uint8_t y, uint16_t value)
+{
+    x += 8 * 3;
+
+    for (uint8_t i = 0; i != 4; i++)
+    {
+        put_digit(x, y, value % 10);
+        value /= 10;
+        x -= 8;
+    }
+}
+
 static void update_direction(void)
 {
     switch (cbm_k_getin())
     {
         case 'W':
-            direction = UP;
+            if (direction != DOWN)
+                direction = UP;
             break;
 
         case 'A':
-            direction = LEFT;
+            if (direction != RIGHT)
+                direction = LEFT;
             break;
 
         case 'S':
-            direction = DOWN;
+            if (direction != UP)
+                direction = DOWN;
             break;
 
         case 'D':
-            direction = RIGHT;
+            if (direction != LEFT)
+                direction = RIGHT;
             break;
     }
 }
@@ -182,7 +223,6 @@ static void clear_byte(volatile uint8_t* ptr)
     if ((*ptr == 32) || (*ptr == ascii_to_screencode('.')))
         return;
     *ptr = ' ';
-    wait_for_vsync();
 }
 
 int main(int argc, const char* argv[])
@@ -197,19 +237,23 @@ int main(int argc, const char* argv[])
     poke_crtc(6, 32); /* vertical displayed */
     poke_crtc(9, 6);  /* raster height minus one */
 
+    stars();
+    put_logo(11, 10);
+    *find_char(15, 18) = ascii_to_screencode('w');
+    put_string(13, 20, "a s d");
+
     for (;;)
     {
-        scroll_position = 0;
-        scroll_by(0);
-
-        stars();
-        put_logo(11, 10);
-        *find_char(15, 18) = ascii_to_screencode('w');
-        put_string(13, 20, "a s d");
+        while (cbm_k_getin() != 0)
+            ;
 
         direction = 255;
         while (direction == 255)
             update_direction();
+
+        memset((void*)VRAM, ' ', 0x400);
+        scroll_position = 0;
+        scroll_by(0);
 
         stars();
         *find_char(16, 15) = 0x51;
@@ -244,7 +288,7 @@ int main(int argc, const char* argv[])
             score++;
         }
 
-        for (uint8_t i=0; i!=5; i++)
+        for (uint8_t i = 0; i != 5; i++)
         {
             volatile uint8_t* p = find_char(16, 15);
             *p = ' ';
@@ -254,16 +298,20 @@ int main(int argc, const char* argv[])
         }
 
         seed = 0;
-        do {
+        do
+        {
             uint8_t x = random();
             clear_byte(VRAM + 0x000 + x);
             clear_byte(VRAM + 0x100 + x);
             clear_byte(VRAM + 0x200 + x);
             clear_byte(VRAM + 0x300 + x);
-        }
-        while (seed);
+            if (!(seed & 0x0f))
+                wait_for_vsync();
+        } while (seed);
 
-        for (uint8_t i=0; i!=20; i++)
+        for (uint8_t i = 0; i != 20; i++)
             wait_for_vsync();
+
+        put_number(0, 8, score);
     }
 }
