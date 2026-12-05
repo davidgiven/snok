@@ -17,10 +17,10 @@ won't work (it won't wrap around seamlessly at the end of video RAM). This also 
 exactly fill the video RAM, and demonstrates that it works fine.
 
 One wrinkle is that 32 rows is actually a bit more than the PET wants to display. In text mode, the eight-scanline rows
-have two blank scanlines inserted between them, for a total of 10. This makes $$25*10 = 250$$ scanlines. (In graphics
-mode, it's $$25*8 = 200$$. Bah.) We want graphics, so we turn off the gap, but this gives us $$32*8 = 256$$, which is a
+have two blank scanlines inserted between them, for a total of 10. This makes `25*10 = 250` scanlines. (In graphics
+mode, it's `25*8 = 200`. Bah.) We want graphics, so we turn off the gap, but this gives us `32*8 = 256`, which is a
 bit much (on VICE, the bottom row gets clipped). To compensate for this each row only displays seven scanlines, for a
-total of $$32*7 = 224$$. Provided you don't use characters with descenders you'll never notice.
+total of `32*7 = 224`. Provided you don't use characters with descenders you'll never notice.
 
 The program itself is written in the most boring C ever, and is compiled with llvm-mos. It should work on any 4000
 series PET. Sadly, not the 8000 series (the same trick will work, but because there's twice the horizontal resolution it
